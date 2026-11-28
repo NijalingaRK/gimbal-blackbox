@@ -12,13 +12,18 @@ and in the PC tool; only the block-read callback differs.
 | `bb_writer.c/.h` | Reference commit path (block assembly, CRC, FRAM hint) with power-cut injection |
 | `bb_parse.c/.h` | Offline reader: gaps, per-source loss, drops, resets, camera-seq cross-check, time mapping |
 | `bbdump.c` | PC tool: `./bbdump image.bin [n_blocks]` |
-| `test_bb.c` | 12 test groups incl. 1000 random power cuts; ASan + UBSan on non-Windows hosts |
+| `test_bb.c` | 12 test groups incl. 1000 random power cuts |
 | `emit_demo.c` | Builds a demo image with 3 boots, a torn tail and a bit-rot block |
 
-    make test     # builds with -fsanitize=address,undefined and runs everything
-    make bbdump emit_demo   # PC reader and demo-image generator
-    ./emit_demo demo.bin
-    ./bbdump demo.bin
+    make test       # portable test run
+    make test-asan  # test run with AddressSanitizer and UBSan (Linux/macOS)
+    make bbdump     # PC reader
+    make emit_demo  # demo-image generator
+    make demo       # generate demo.bin and print its report
+
+The sanitizer target requires a compiler with AddressSanitizer and UBSan runtimes.
+The MinGW GCC setup on Windows typically lacks these runtimes; use Linux, macOS, or WSL
+for `make test-asan`. The GitHub Actions workflow runs both test targets and the demo.
 
 Host-only verification: no hardware was used. Per-ISR costs, eMMC stall length, and eMMC read/write
 speeds in the design document are assumptions to be measured on the target.

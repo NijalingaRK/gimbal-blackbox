@@ -1,0 +1,19 @@
+name: C tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Portable tests
+        run: make test
+      - name: Sanitizer tests
+        run: make test-asan
+      - name: Demo report
+        run: make demo
