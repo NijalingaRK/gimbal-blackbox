@@ -19,7 +19,7 @@ static uint32_t rnd(gen_t *g) { g->rng = g->rng * 1664525u + 1013904223u; return
    ~1% of Ethernet packets are dropped on purpose to exercise DROP_EVENT accounting. */
 static void fill(bb_writer_t *w, gen_t *g, uint32_t nblocks)
 {
-  uint32_t target = w->seq + nblocks;
+  uint64_t target = w->seq + nblocks;
   uint8_t imu[32] = {0}, can[16] = {0}, gps[90] = {0}, i2c[16] = {0}, eth[1024] = {0};
   while (w->seq < target) {
     g->t += 1000;
@@ -70,11 +70,11 @@ static bb_recovery_t do_recover(uint8_t *img, uint32_t n, const bb_fram_hint_t *
 
 /* ---- virtual 64 GB device: 3,906,250 blocks synthesised on demand ---- */
 typedef struct { uint32_t n; uint64_t total; uint32_t reads; } vdev_t;
-static void make_block(uint8_t *b, uint32_t seq)
+static void make_block(uint8_t *b, uint64_t seq)
 {
   memset(b, 0, BB_BLK_BYTES);
   bb_blk_hdr_t h; memset(&h, 0, sizeof h);
-  h.magic = BB_BLK_MAGIC; h.version = 1; h.hdr_len = BB_HDR_BYTES; h.session_id = 1; h.block_seq = seq;
+  h.magic = BB_BLK_MAGIC; h.version = BB_FORMAT_VERSION; h.hdr_len = BB_HDR_BYTES; h.session_id = 1; h.block_seq = seq;
   memcpy(b, &h, sizeof h);
   uint32_t cm = BB_COMMIT_MAGIC; memcpy(b + BB_BLK_BYTES - 8, &cm, 4);
   uint32_t crc = bb_crc32c(b, BB_BLK_BYTES - 4); memcpy(b + BB_BLK_BYTES - 4, &crc, 4);
@@ -89,7 +89,7 @@ static int vread(void *ctx, uint32_t idx, uint8_t *buf)
   if (idx <= head_idx) seq = base + idx;
   else if (base >= v->n) seq = base - v->n + idx;
   else { memset(buf, 0xFF, BB_BLK_BYTES); return 0; }
-  make_block(buf, (uint32_t)seq);
+  make_block(buf, seq);
   if (idx == (head_idx + 1) % v->n && base >= v->n) buf[9000] ^= 0x40;   /* torn slot over stale data */
   return 0;
 }
@@ -102,13 +102,30 @@ int main(void)
   CHECK(bb_crc32c("123456789", 9) == 0xE3069283u);
   printf("T0  CRC-32C check value 0xE3069283 ............ ok\n");
 
+  { /* T0b API validation and 64-bit sequence regression */
+    uint8_t *img = new_img(8);
+    bb_writer_t *w = calloc(1, sizeof *w); CHECK(w);
+    bbw_init(w, img, 8, 1, UINT64_C(0x100000005), 0);
+    uint8_t one = 1;
+    CHECK(bbw_add(w, BB_NSRC, 0, 1, &one, 1) == -1); /* invalid source */
+    CHECK(bbw_add(w, SRC_IMU, 0, 1, NULL, 1) == -1); /* NULL body with length */
+    CHECK(bbw_add(w, SRC_IMU, 0, 1, &one, UINT16_MAX) == -1); /* oversized record */
+    CHECK(bbw_note_drop(w, BB_NSRC, 1, 1, 1) == -1); /* invalid source */
+    CHECK(bbw_add(w, SRC_IMU, 0, 1, &one, 1) == 0);
+    bbw_close(w, 0, 0);
+    bb_recovery_t rr = do_recover(img, 8, &w->hint, NULL);
+    CHECK(rr.head.seq == UINT64_C(0x100000005));
+    printf("T0b API validation + 64-bit sequence ......... invalid inputs rejected; high sequence preserved\n");
+    free(img); free(w);
+  }
+
   { /* T1 clean, wrapped, valid hint */
     memset(&g, 0, sizeof g); g.rng = 1;
     bb_writer_t *w = calloc(1, sizeof *w); uint8_t *img = new_img(N); bbw_init(w, img, N, 1, 0, 0);
     fill(w, &g, 150); bbw_close(w, 0, 0);
     uint32_t rd; bb_recovery_t r = do_recover(img, N, &w->hint, &rd);
     CHECK(r.head.seq == w->seq - 1 && r.hint_valid && r.tail_state == BB_TAIL_STALE_SEQ);
-    printf("T1  clean log, hint ok ........................ head seq %u, %u block reads\n", r.head.seq, rd);
+    printf("T1  clean log, hint ok ........................ head seq %llu, %u block reads\n", (unsigned long long)r.head.seq, rd);
     free(img); free(w);
   }
   { /* T2 hint two blocks behind (cut between eMMC done and FRAM update) */
@@ -126,7 +143,7 @@ int main(void)
       memset(&g, 0, sizeof g); g.rng = 3;
       bb_writer_t *w = calloc(1, sizeof *w); uint8_t *img = new_img(N); bbw_init(w, img, N, 1, 0, 0);
       fill(w, &g, 150); fill(w, &g, 1);
-      uint32_t last = w->seq;
+      uint64_t last = w->seq;
       bbw_add(w, SRC_IMU, 0, 999, "x", 1); bbw_close(w, 0, cut[i]);
       bb_recovery_t a = do_recover(img, N, &w->hint, NULL);
       uint32_t rd; bb_recovery_t b = do_recover(img, N, NULL, &rd);
@@ -142,7 +159,7 @@ int main(void)
     fill(w, &g, 20); bbw_add(w, SRC_IMU, 0, 5, "x", 1); bbw_close(w, 0, 5000);
     bb_recovery_t r = do_recover(img, N, NULL, NULL);
     CHECK(r.head.seq == 19);
-    printf("T4  torn over erased media .................... head seq %u, tail %s\n", r.head.seq, bb_tail_name(r.tail_state));
+    printf("T4  torn over erased media .................... head seq %llu, tail %s\n", (unsigned long long)r.head.seq, bb_tail_name(r.tail_state));
     free(img); free(w);
   }
   { /* T5 FRAM lost AND bit rot on a block the search probes */
@@ -181,7 +198,7 @@ int main(void)
     bb_report_t rep; CHECK(bb_analyze(img, N, &rep) == 0);
     CHECK(rep.n_gaps == 0 && rep.n_corrupt == 0 && rep.chain_breaks == 0 && rep.sessions == 2 && rep.unclean_ends == 1);
     for (int s = 0; s < BB_NSRC; s++) CHECK(rep.missing[s] == 0);
-    printf("T7  reboot after tear ......................... seq continues at %u; parser: 0 gaps, 0 corrupt, 1 unclean session end\n", w2->seq - 1);
+    printf("T7  reboot after tear ......................... seq continues at %llu; parser: 0 gaps, 0 corrupt, 1 unclean session end\n", (unsigned long long)(w2->seq - 1));
     bb_report_free(&rep); free(img); free(w); free(w2);
   }
   { /* T8 destroyed blocks: exact loss accounting; camera seq cross-check */
@@ -223,7 +240,7 @@ int main(void)
     bb_recovery_t r; clock_t t0 = clock();
     CHECK(bb_recover(&d, scratch, NULL, &r) == 0);
     double ms = 1000.0 * (clock() - t0) / CLOCKS_PER_SEC;
-    CHECK(r.head.seq == (uint32_t)(v.total - 1) && r.tail_state == BB_TAIL_BAD_CRC && !r.full_scan);
+    CHECK(r.head.seq == (v.total - 1) && r.tail_state == BB_TAIL_BAD_CRC && !r.full_scan);
     printf("T10 64 GB ring (3.9 M blocks), no FRAM ........ head found with %u block reads (%.0f ms of host CPU incl. CRC)\n", v.reads, ms);
   }
   { /* T11 Monte-Carlo power cuts: 1000 cuts at random byte offsets, 4 hint states, then resume + parse */
@@ -235,7 +252,7 @@ int main(void)
       bb_writer_t *w = calloc(1, sizeof *w); uint8_t *img = new_img(M); bbw_init(w, img, M, 1, 0, 0);
       uint32_t nb = 2 + rnd(&gg) % 80;
       fill(w, &g, nb - 1); bb_fram_hint_t prev = w->hint; fill(w, &g, 1);
-      uint32_t last = w->seq - 1;
+      uint64_t last = w->seq - 1;
       bbw_add(w, SRC_IMU, 0, g.t + 1, "x", 1);
       uint32_t cut = rnd(&gg) % BB_BLK_BYTES;          /* 0 = nothing landed */
       bbw_close(w, 0, cut ? cut : 1);

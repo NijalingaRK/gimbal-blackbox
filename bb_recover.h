@@ -10,7 +10,7 @@ typedef struct { bb_read_fn read; void *ctx; uint32_t n_blocks; } bb_dev_t;
 
 typedef enum { BB_TAIL_ERASED, BB_TAIL_BAD_MAGIC, BB_TAIL_BAD_CRC, BB_TAIL_STALE_SEQ } bb_tail_t;
 
-typedef struct { uint32_t blk, seq, crc, session; uint64_t last_ts_us; } bb_head_t;
+typedef struct { uint32_t blk, crc, session; uint64_t seq; uint64_t last_ts_us; } bb_head_t;
 
 typedef struct {
   int       empty;            /* no valid block anywhere: fresh media */

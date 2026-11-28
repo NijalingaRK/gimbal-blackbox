@@ -12,7 +12,7 @@ typedef struct { uint32_t session; uint64_t local; double utc_us; int32_t ppb; u
 typedef struct {
   uint32_t blocks, sessions, unclean_ends;
   uint32_t n_corrupt;  struct { uint32_t blk; blk_state_t st; } corrupt[BB_MAX_LIST];
-  uint32_t n_gaps;     struct { uint32_t first, last; } gaps[BB_MAX_LIST];
+  uint32_t n_gaps;     struct { uint64_t first, last; } gaps[BB_MAX_LIST];
   uint32_t records[BB_NSRC];   /* parsed */
   uint32_t missing[BB_NSRC];   /* accepted by firmware but not in any readable block */
   uint32_t drops[BB_NSRC];     /* sum of DROP_EVENT records */

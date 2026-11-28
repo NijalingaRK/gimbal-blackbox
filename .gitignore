@@ -7,3 +7,5 @@
 /emit_demo
 /emit_demo.exe
 /demo.bin
+*.o
+*.d

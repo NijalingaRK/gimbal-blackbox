@@ -3,7 +3,7 @@
 #include <string.h>
 #include <math.h>
 
-typedef struct { uint32_t seq, idx; } vk_t;
+typedef struct { uint64_t seq; uint32_t idx; } vk_t;
 static int cmp_vk(const void *a, const void *b)
 {
   const vk_t *x = a, *y = b;
@@ -56,7 +56,7 @@ int bb_analyze(const uint8_t *img, uint32_t n, bb_report_t *r)
   qsort(v, nv, sizeof *v, cmp_vk);
   r->blocks = nv;
 
-  struct { int have; uint32_t seq, session, crc, acc[BB_NSRC], drop[BB_NSRC]; uint16_t flags; } prev;
+  struct { int have; uint64_t seq; uint32_t session, crc, acc[BB_NSRC], drop[BB_NSRC]; uint16_t flags; } prev;
   memset(&prev, 0, sizeof prev);
   int have_eth = 0;
   uint32_t last_eth = 0;
@@ -160,7 +160,7 @@ void bb_report_print(const bb_report_t *r, FILE *f)
   fprintf(f, "corrupt blocks: %u", r->n_corrupt);
   for (uint32_t i = 0; i < r->n_corrupt && i < BB_MAX_LIST; i++) fprintf(f, "  [#%u %s]", r->corrupt[i].blk, st[r->corrupt[i].st]);
   fprintf(f, "\nsequence gaps: %u", r->n_gaps);
-  for (uint32_t i = 0; i < r->n_gaps && i < BB_MAX_LIST; i++) fprintf(f, "  [seq %u..%u]", r->gaps[i].first, r->gaps[i].last);
+  for (uint32_t i = 0; i < r->n_gaps && i < BB_MAX_LIST; i++) fprintf(f, "  [seq %llu..%llu]", (unsigned long long)r->gaps[i].first, (unsigned long long)r->gaps[i].last);
   fprintf(f, "\nchain breaks: %u   drop-accounting mismatches: %u   framing errors: %u\n", r->chain_breaks, r->drop_mismatch, r->framing_errors);
   fprintf(f, "camera UDP seq: %u missing in %u jumps (independent of logger drop accounting)\n", r->eth_seq_missing, r->eth_seq_jumps);
 }

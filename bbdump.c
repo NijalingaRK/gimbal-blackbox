@@ -32,8 +32,8 @@ int main(int argc, char **argv)
   bb_recovery_t rec;
   bb_recover(&dev, scratch, NULL, &rec);
   if (!rec.empty)
-    printf("log head: block #%u seq %u (session %u); next slot #%u is %s\n",
-           rec.head.blk, rec.head.seq, rec.head.session, rec.tail_blk, bb_tail_name(rec.tail_state));
+    printf("log head: block #%u seq %llu (session %u); next slot #%u is %s\n",
+           rec.head.blk, (unsigned long long)rec.head.seq, rec.head.session, rec.tail_blk, bb_tail_name(rec.tail_state));
   bb_report_free(&r);
   free(img);
   return 0;

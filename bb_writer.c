@@ -2,7 +2,7 @@
 #include <string.h>
 
 void bbw_init(bb_writer_t *w, uint8_t *img, uint32_t n_blocks, uint32_t session,
-              uint32_t next_seq, uint32_t prev_crc)
+              uint64_t next_seq, uint32_t prev_crc)
 {
   memset(w, 0, sizeof *w);
   w->img = img; w->n_blocks = n_blocks; w->session = session;
@@ -23,17 +23,25 @@ static void append(bb_writer_t *w, uint8_t src, uint8_t sub, uint64_t ts, const 
   w->have_ts = 1;
 }
 
-void bbw_add(bb_writer_t *w, uint8_t src, uint8_t sub, uint64_t ts, const void *body, uint16_t len)
+int bbw_add(bb_writer_t *w, uint8_t src, uint8_t sub, uint64_t ts, const void *body, uint16_t len)
 {
-  if (w->size + sizeof(bb_rec_hdr_t) + len > BB_PAYLOAD_CAP - BB_EVT_RESERVE) bbw_close(w, 0, 0);
+  if (!w || !w->img || w->n_blocks == 0 || src >= BB_NSRC || (len != 0 && body == NULL)) return -1;
+  /* Ordinary records must leave the reserved area available for DROP_EVENT records. */
+  if ((uint32_t)len + sizeof(bb_rec_hdr_t) > BB_PAYLOAD_CAP - BB_EVT_RESERVE) return -1;
+  if (w->size + sizeof(bb_rec_hdr_t) + (uint32_t)len > BB_PAYLOAD_CAP - BB_EVT_RESERVE) bbw_close(w, 0, 0);
+  if (w->size + sizeof(bb_rec_hdr_t) + (uint32_t)len > BB_PAYLOAD_CAP - BB_EVT_RESERVE) return -1;
   append(w, src, sub, ts, body, len);
+  return 0;
 }
 
-void bbw_note_drop(bb_writer_t *w, uint8_t src, uint64_t ts, uint32_t n, uint32_t nbytes)
+int bbw_note_drop(bb_writer_t *w, uint8_t src, uint64_t ts, uint32_t n, uint32_t nbytes)
 {
+  if (!w || src >= BB_NSRC) return -1;
+  if (UINT32_MAX - w->pend_n[src] < n || UINT32_MAX - w->pend_b[src] < nbytes || UINT32_MAX - w->drop[src] < n) return -1;
   if (!w->pend_n[src]) w->pend_first[src] = ts;
   w->pend_last[src] = ts;
   w->pend_n[src] += n; w->pend_b[src] += nbytes; w->drop[src] += n;
+  return 0;
 }
 
 void bbw_close(bb_writer_t *w, uint16_t flags, uint32_t torn_bytes)
@@ -55,7 +63,7 @@ void bbw_close(bb_writer_t *w, uint16_t flags, uint32_t torn_bytes)
   memset(b, 0, BB_BLK_BYTES);
   bb_blk_hdr_t h;
   memset(&h, 0, sizeof h);
-  h.magic = BB_BLK_MAGIC; h.version = 1; h.hdr_len = BB_HDR_BYTES;
+  h.magic = BB_BLK_MAGIC; h.version = BB_FORMAT_VERSION; h.hdr_len = BB_HDR_BYTES;
   h.session_id = w->session; h.block_seq = w->seq;
   h.payload_len = (uint16_t)w->size; h.flags = flags;
   h.first_ts_us = w->fts; h.last_ts_us = w->lts;
@@ -70,7 +78,8 @@ void bbw_close(bb_writer_t *w, uint16_t flags, uint32_t torn_bytes)
   f.crc32c = bb_crc32c(b, BB_BLK_BYTES - 4);
   memcpy(b + BB_BLK_BYTES - 4, &f.crc32c, 4);
 
-  uint32_t idx = w->seq % w->n_blocks;
+  if (!w->img || w->n_blocks == 0) return;
+  uint32_t idx = (uint32_t)(w->seq % w->n_blocks);
   if (torn_bytes) {                                   /* power cut: only a prefix reaches the flash */
     if (torn_bytes > BB_BLK_BYTES) torn_bytes = BB_BLK_BYTES;
     memcpy(w->img + (size_t)idx * BB_BLK_BYTES, b, torn_bytes);
