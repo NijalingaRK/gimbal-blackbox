@@ -10,15 +10,19 @@ static int cmp_vk(const void *a, const void *b)
   return (x->seq > y->seq) - (x->seq < y->seq);
 }
 
-void bb_report_add_sync(bb_report_t *r, const bb_sync_pt_t *p)
+int bb_report_add_sync(bb_report_t *r, const bb_sync_pt_t *p)
 {
+  if (!r || !p) return -1;
   if (r->n_sync == r->cap_sync) {
+    if (r->cap_sync > UINT32_MAX / 2u) return -1;
     uint32_t nc = r->cap_sync ? r->cap_sync * 2 : 256;
+    if (sizeof *r->sync > SIZE_MAX / (size_t)nc) return -1;
     bb_sync_pt_t *t = realloc(r->sync, nc * sizeof *t);
-    if (!t) return;
+    if (!t) return -1;
     r->sync = t; r->cap_sync = nc;
   }
   r->sync[r->n_sync++] = *p;
+  return 0;
 }
 
 void bb_report_free(bb_report_t *r) { free(r->sync); r->sync = NULL; r->n_sync = r->cap_sync = 0; }
@@ -40,7 +44,11 @@ void bb_count_records(const uint8_t *blk, uint32_t cnt[BB_NSRC])
 
 int bb_analyze(const uint8_t *img, uint32_t n, bb_report_t *r)
 {
+  if (!r) return -1;
   memset(r, 0, sizeof *r);
+  if (!img) return -1;
+  if (n == 0) return 0;
+  if (sizeof(vk_t) > SIZE_MAX / (size_t)n) return -1;
   vk_t *v = malloc((size_t)n * sizeof *v);
   if (!v) return -1;
   uint32_t nv = 0;
@@ -80,7 +88,12 @@ int bb_analyze(const uint8_t *img, uint32_t n, bb_report_t *r)
       } else if (rh.src == SRC_SYS && rh.flags == SYS_SYNC && rh.len >= sizeof(bb_sync_rec_t)) {
         bb_sync_rec_t e; memcpy(&e, body, sizeof e);
         bb_sync_pt_t pt = { h->session_id, e.local_cap_us, (double)e.utc_sec * 1e6, e.freq_ppb, e.holdover_s, e.state };
-        bb_report_add_sync(r, &pt);
+        if (bb_report_add_sync(r, &pt) != 0) {
+          free(v);
+          bb_report_free(r);
+          memset(r, 0, sizeof *r);
+          return -1;
+        }
       } else if (rh.src == SRC_ETH && rh.len >= 4) {
         uint32_t s; memcpy(&s, body, 4);
         if (have_eth && s != last_eth + 1u) { r->eth_seq_jumps++; if (s > last_eth) r->eth_seq_missing += s - last_eth - 1u; }

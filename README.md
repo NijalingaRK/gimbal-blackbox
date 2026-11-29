@@ -8,9 +8,9 @@ and in the PC tool; only the block-read callback differs.
 |---|---|
 | `bb_format.h` | On-disk format: structs, magic numbers, `_Static_assert` size checks, block validator |
 | `bb_crc32c.c` | CRC-32C (Castagnoli) |
-| `bb_recover.c/.h` | Boot-time torn-write recovery (FRAM hint, binary search, forward scan with lookahead) |
+| `bb_recover.c/.h` | Boot-time torn-write recovery (FRAM hint, binary search, forward scan with lookahead); propagates block-read failures |
 | `bb_writer.c/.h` | Reference commit path (block assembly, CRC, FRAM hint) with power-cut injection and input bounds checks |
-| `bb_parse.c/.h` | Offline reader: gaps, per-source loss, drops, resets, camera-seq cross-check, time mapping |
+| `bb_parse.c/.h` | Offline reader: gaps, per-source loss, drops, resets, camera-seq cross-check, time mapping; reports allocation failures |
 | `bbdump.c` | PC tool: `./bbdump image.bin [n_blocks]` |
 | `test_bb.c` | 12 original test groups plus API-validation / 64-bit-sequence regression checks; includes 1000 random power cuts |
 | `emit_demo.c` | Builds a demo image with 3 boots, a torn tail and a bit-rot block |
@@ -25,5 +25,5 @@ The sanitizer target requires a compiler with AddressSanitizer and UBSan runtime
 The MinGW GCC setup on Windows typically lacks these runtimes; use Linux, macOS, or WSL
 for `make test-asan`. The GitHub Actions workflow runs both test targets and the demo.
 
-Host-only verification: `make test` and `make demo` pass on the host. The added regression test verifies sequence values above 32 bits and rejects invalid source IDs, null record bodies with non-zero lengths, oversized records, and invalid drop-source IDs. No hardware was used. Per-ISR costs, eMMC stall length, and eMMC read/write
+Host-only verification: `make test` and `make demo` pass on the host. The tests verify sequence values above 32 bits, reject invalid writer inputs, and check that block-read errors are returned rather than treated as an ordinary tail. No hardware was used. Per-ISR costs, eMMC stall length, and eMMC read/write
 speeds in the design document are assumptions to be measured on the target.

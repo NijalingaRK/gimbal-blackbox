@@ -48,10 +48,11 @@ static void eth_ok(bb_writer_t *w, gen_t *g)       /* an accepted packet so trai
   bbw_add(w, SRC_ETH, 0, g->t + 1, eth, sizeof eth);
 }
 
-typedef struct { uint8_t *img; uint32_t n, reads; } mem_t;
+typedef struct { uint8_t *img; uint32_t n, reads; int fail_blk; } mem_t;
 static int mem_read(void *ctx, uint32_t blk, uint8_t *buf)
 {
   mem_t *m = ctx; m->reads++;
+  if (m->fail_blk >= 0 && blk == (uint32_t)m->fail_blk) return -1;
   memcpy(buf, m->img + (size_t)blk * BB_BLK_BYTES, BB_BLK_BYTES);
   return 0;
 }
@@ -60,7 +61,7 @@ static uint8_t *new_img(uint32_t n) { uint8_t *p = malloc((size_t)n * BB_BLK_BYT
 static bb_recovery_t do_recover(uint8_t *img, uint32_t n, const bb_fram_hint_t *hint, uint32_t *reads)
 {
   static uint8_t scratch[BB_BLK_BYTES];
-  mem_t m = { img, n, 0 };
+  mem_t m = { img, n, 0, -1 };
   bb_dev_t d = { mem_read, &m, n };
   bb_recovery_t r;
   CHECK(bb_recover(&d, scratch, hint, &r) == 0);
@@ -116,6 +117,21 @@ int main(void)
     bb_recovery_t rr = do_recover(img, 8, &w->hint, NULL);
     CHECK(rr.head.seq == UINT64_C(0x100000005));
     printf("T0b API validation + 64-bit sequence ......... invalid inputs rejected; high sequence preserved\n");
+    free(img); free(w);
+  }
+  { /* T0c storage read errors must not be reported as an ordinary tail */
+    uint8_t *img = new_img(8);
+    bb_writer_t *w = calloc(1, sizeof *w); CHECK(w);
+    bbw_init(w, img, 8, 1, 0, 0);
+    CHECK(bbw_add(w, SRC_IMU, 0, 1, "x", 1) == 0);
+    bbw_close(w, 0, 0);
+    mem_t m = { img, 8, 0, 1 };
+    bb_dev_t d = { mem_read, &m, 8 };
+    uint8_t scratch[BB_BLK_BYTES];
+    bb_recovery_t r;
+    CHECK(bb_recover(&d, scratch, &w->hint, &r) == -2);
+    CHECK(bb_recover(NULL, scratch, NULL, &r) == -1);
+    printf("T0c storage read error ....................... propagated to caller\n");
     free(img); free(w);
   }
 
@@ -223,7 +239,12 @@ int main(void)
   }
   { /* T9 time mapping */
     bb_report_t r; memset(&r, 0, sizeof r);
-    for (uint32_t k = 0; k < 100; k++) { bb_sync_pt_t p = { 1, 1000000ull * k + 30ull * k, k * 1e6, 30000, 0, 1 }; bb_report_add_sync(&r, &p); }
+    bb_sync_pt_t p = { 1, 0, 0, 30000, 0, 1 };
+    CHECK(bb_report_add_sync(NULL, &p) == -1);
+    for (uint32_t k = 0; k < 100; k++) {
+      p = (bb_sync_pt_t){ 1, 1000000ull * k + 30ull * k, k * 1e6, 30000, 0, 1 };
+      CHECK(bb_report_add_sync(&r, &p) == 0);
+    }
     double u, unc;
     int st = bb_sync_to_utc(&r, 1, 50000000ull + 1500 + 250000, &u, &unc);
     CHECK(st == BB_SYNC_LOCKED);
