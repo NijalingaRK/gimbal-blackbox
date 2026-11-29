@@ -26,7 +26,7 @@ enum { BB_SYNC_LOCKED, BB_SYNC_DEGRADED, BB_SYNC_EXTRAP, BB_SYNC_NONE };
 int  bb_analyze(const uint8_t *img, uint32_t n_blocks, bb_report_t *r);
 void bb_report_free(bb_report_t *r);
 void bb_report_print(const bb_report_t *r, FILE *f);
-void bb_report_add_sync(bb_report_t *r, const bb_sync_pt_t *p);
+int  bb_report_add_sync(bb_report_t *r, const bb_sync_pt_t *p);
 void bb_count_records(const uint8_t *blk, uint32_t cnt[BB_NSRC]);
 /* Local microseconds (per session) -> UTC microseconds, with an uncertainty in microseconds. */
 int  bb_sync_to_utc(const bb_report_t *r, uint32_t session, uint64_t local_us, double *utc_us, double *unc_us);

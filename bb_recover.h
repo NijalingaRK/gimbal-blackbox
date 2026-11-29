@@ -24,7 +24,8 @@ typedef struct {
   bb_head_t head;             /* last good committed block */
 } bb_recovery_t;
 
-/* scratch: one 16 KiB buffer owned by the caller. hint may be NULL. Returns 0 on success. */
+/* scratch: one 16 KiB buffer owned by the caller. hint may be NULL.
+   Returns 0 on success, -1 for invalid arguments, or -2 on a block-read error. */
 int bb_recover(const bb_dev_t *dev, uint8_t *scratch, const bb_fram_hint_t *hint, bb_recovery_t *out);
 int bb_hint_ok(const bb_fram_hint_t *h);
 const char *bb_tail_name(bb_tail_t t);

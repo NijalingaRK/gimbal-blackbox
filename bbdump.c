@@ -30,7 +30,12 @@ int main(int argc, char **argv)
   bb_dev_t dev = { file_read, img, n };
   static uint8_t scratch[BB_BLK_BYTES];
   bb_recovery_t rec;
-  bb_recover(&dev, scratch, NULL, &rec);
+  if (bb_recover(&dev, scratch, NULL, &rec) != 0) {
+    fprintf(stderr, "recovery failed: invalid device or block-read error\n");
+    bb_report_free(&r);
+    free(img);
+    return 1;
+  }
   if (!rec.empty)
     printf("log head: block #%u seq %llu (session %u); next slot #%u is %s\n",
            rec.head.blk, (unsigned long long)rec.head.seq, rec.head.session, rec.tail_blk, bb_tail_name(rec.tail_state));
